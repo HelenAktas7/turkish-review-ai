@@ -1,0 +1,28 @@
+from pathlib import Path
+
+import pandas as pd
+
+
+MASTER_PATH = Path("data/annotations/all_annotated_reviews.csv")
+BATCH_PATH = Path("data/annotations/batch_10_reviews.csv")
+
+
+def main():
+    master = pd.read_csv(MASTER_PATH)
+    batch = pd.read_csv(BATCH_PATH)
+
+    duplicate_ids = set(master["annotation_id"]) & set(batch["annotation_id"])
+    if duplicate_ids:
+        raise ValueError(f"Ana dosyada zaten bulunan ID'ler: {sorted(duplicate_ids)}")
+
+    combined = pd.concat([master, batch], ignore_index=True)
+    combined.to_csv(MASTER_PATH, index=False, encoding="utf-8-sig")
+
+    print(f"Önceki yorum sayısı: {len(master)}")
+    print(f"Eklenen yorum sayısı: {len(batch)}")
+    print(f"Yeni toplam: {len(combined)}")
+    print(f"Ana dosya güncellendi: {MASTER_PATH}")
+
+
+if __name__ == "__main__":
+    main()
