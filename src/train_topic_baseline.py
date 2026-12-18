@@ -4,17 +4,12 @@ import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report, confusion_matrix
-from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
 
 
-ANNOTATIONS_PATH = Path("data/annotations/all_annotated_reviews.csv")
-PROVENANCE_PATHS = [
-    Path("data/annotations/batch_11_label_provenance.csv"),
-    Path("data/annotations/batch_12_label_provenance.csv"),
-]
+TRAIN_PATH = Path("data/processed/topic_splits/train.csv")
+VALIDATION_PATH = Path("data/processed/topic_splits/validation.csv")
 
-# Pilot model: these five topics have enough labeled examples for a first pass.
 MODEL_TOPICS = [
     "fiyat_deger",
     "kargo_teslimat",
@@ -24,35 +19,49 @@ MODEL_TOPICS = [
 ]
 
 
+def show_metrics(name, y_true, y_pred):
+    print(f"\n{name}")
+    print(
+        classification_report(
+            y_true,
+            y_pred,
+            labels=MODEL_TOPICS,
+            digits=3,
+            zero_division=0,
+        )
+    )
+    print("Karışıklık matrisi (satır=gerçek, sütun=tahmin):")
+    print(f"Sıra: {', '.join(MODEL_TOPICS)}")
+    print(confusion_matrix(y_true, y_pred, labels=MODEL_TOPICS))
+
+
 def main():
-    annotations = pd.read_csv(ANNOTATIONS_PATH, dtype={"annotation_id": str})
-    provenance_frames = [
-        pd.read_csv(path, dtype={"annotation_id": str}) for path in PROVENANCE_PATHS
-    ]
-    ai_proposed_ids = set(
-        pd.concat(provenance_frames, ignore_index=True)["annotation_id"]
+    train_df = pd.read_csv(TRAIN_PATH, dtype={"annotation_id": str})
+    validation_df = pd.read_csv(VALIDATION_PATH, dtype={"annotation_id": str})
+
+    if validation_df["label_source"].ne("human_labeled").any():
+        raise ValueError("Doğrulama kümesinde insan dışı etiket kaynağı var.")
+
+    X_train = train_df["sentence"]
+    y_train = train_df["topic"]
+    X_val = validation_df["sentence"]
+    y_val = validation_df["topic"]
+
+    human_train_count = train_df["label_source"].eq("human_labeled").sum()
+    ai_train_count = train_df["label_source"].eq("assistant_proposed").sum()
+
+    print(f"Eğitim yorumu: {len(train_df)} ({human_train_count} insan + {ai_train_count} AI önerisi)")
+    print(f"Doğrulama yorumu (insan etiketli): {len(validation_df)}")
+    print("\nDoğrulama kümesi sınıf dağılımı:")
+    print(y_val.value_counts().reindex(MODEL_TOPICS, fill_value=0))
+
+    majority_topic = y_train.mode().iloc[0]
+    dummy_predictions = [majority_topic] * len(y_val)
+    show_metrics(
+        f"Basit kıyas: her yoruma en sık konu ({majority_topic})",
+        y_val,
+        dummy_predictions,
     )
-
-    annotations = annotations[annotations["topic"].isin(MODEL_TOPICS)].copy()
-    human_labeled = annotations[
-        ~annotations["annotation_id"].isin(ai_proposed_ids)
-    ].copy()
-    ai_proposed = annotations[
-        annotations["annotation_id"].isin(ai_proposed_ids)
-    ].copy()
-
-    if human_labeled["topic"].value_counts().reindex(MODEL_TOPICS, fill_value=0).min() < 2:
-        raise ValueError("Her konu için test ayırmaya yetecek insan etiketli örnek yok.")
-
-    human_train, human_test = train_test_split(
-        human_labeled,
-        test_size=0.20,
-        random_state=42,
-        stratify=human_labeled["topic"],
-    )
-
-    # AI-proposed labels are training-only. Test metrics use human-labeled rows.
-    train_df = pd.concat([human_train, ai_proposed], ignore_index=True)
 
     model = make_pipeline(
         TfidfVectorizer(
@@ -67,33 +76,36 @@ def main():
         ),
     )
 
-    print(f"Kullanılan konu başlıkları: {len(MODEL_TOPICS)}")
-    print(f"İnsan etiketli eğitim yorumu: {len(human_train)}")
-    print(f"Eğitime eklenen AI önerili yorum: {len(ai_proposed)}")
-    print(f"Bağımsız insan etiketli test yorumu: {len(human_test)}")
-    print("\nTest kümesi sınıf dağılımı:")
-    print(human_test["topic"].value_counts().reindex(MODEL_TOPICS, fill_value=0))
-
     print("\nTF-IDF + Logistic Regression eğitiliyor...")
-    model.fit(train_df["sentence"], train_df["topic"])
-    predictions = model.predict(human_test["sentence"])
+    model.fit(X_train, y_train)
+    predictions = model.predict(X_val)
+    probabilities = model.predict_proba(X_val)
+    classes = list(model.classes_)
 
-    print("\nİnsan etiketli test kümesi sonuçları:")
-    print(
-        classification_report(
-            human_test["topic"],
-            predictions,
-            labels=MODEL_TOPICS,
-            digits=3,
-            zero_division=0,
-        )
+    show_metrics(
+        "TF-IDF (kelime 1-2) + Logistic Regression (Doğrulama)",
+        y_val,
+        predictions,
     )
-    print("Karışıklık matrisi (satır=gerçek, sütun=tahmin):")
-    print(confusion_matrix(human_test["topic"], predictions, labels=MODEL_TOPICS))
-    print(
-        "\nNot: Bu küçük test kümesi yalnızca ilk pilot ölçümüdür; "
-        "genel kullanım başarısı iddiası için daha fazla bağımsız insan etiketi gerekir."
-    )
+
+    print("\nDoğrulama kümesindeki hatalı tahminler:")
+    errors = 0
+    for idx, (_, row) in enumerate(validation_df.iterrows()):
+        pred = predictions[idx]
+        if pred != row["topic"]:
+            errors += 1
+            pred_prob = probabilities[idx, classes.index(pred)]
+            true_prob = probabilities[idx, classes.index(row["topic"])]
+            print(
+                f"- [{row['annotation_id']}] Gerçek: {row['topic']} ({true_prob:.2f}) "
+                f"| Tahmin: {pred} ({pred_prob:.2f})"
+            )
+            print(f"  Yorum: {row['sentence']}")
+
+    if errors == 0:
+        print("Doğrulama kümesinde hata yok.")
+    else:
+        print(f"\nToplam hata: {errors} / {len(validation_df)}")
 
 
 if __name__ == "__main__":

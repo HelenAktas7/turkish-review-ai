@@ -9,6 +9,6 @@ Bu projede kullanılan duygu verisinin kaynağı:
 
 ## Bu projedeki değişiklikler
 
-Kaynak veri kümesindeki yorumların duygu etiketleri korunmuştur. Bu projede bir alt kümedeki yorumlara `topic` ve `urgency` alanları eklendi. Son eklenen 135 etiket asistan önerisidir ve bağımsız insan doğrulamasından geçmemiştir.
+Kaynak veri kümesindeki yorumların duygu etiketleri korunmuştur. Bu projede bir alt kümedeki 257 yoruma `topic` ve `urgency` alanları eklendi. Başlangıçta asistan önerisi olarak eklenen 135 etiketin 60'ı bağımsız insan doğrulamasından geçirilmiştir; kalan 75 etiket hâlâ asistan önerisi durumundadır ve yalnızca eğitim havuzunda kullanılır.
 
 Kaynak veri kümesinden türetilen yorum ve etiket dosyaları aynı CC BY-SA 4.0 koşullarıyla paylaşılmalıdır. Kaynak veri kümesinin kendisi bu depoya eklenmemiştir.

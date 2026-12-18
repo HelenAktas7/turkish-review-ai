@@ -24,6 +24,8 @@ def main():
 
     if negative_score >= threshold:
         prediction = "olumsuz"
+    elif negative_score >= artifact.get("mixed_threshold", 0.50):
+        prediction = "karışık / olumsuz eğilimli"
     else:
         prediction = "olumlu"
 
@@ -32,12 +34,20 @@ def main():
     print(f"Karar eşiği: {threshold:.2f}")
 
     # Modelin kullandığı kelime ve iki kelimelik ifadeleri al
-    vectorizer = model.named_steps["tfidfvectorizer"]
     classifier = model.named_steps["logisticregression"]
-
-    text_numbers = vectorizer.transform([review]).toarray()[0]
-    feature_names = vectorizer.get_feature_names_out()
     weights = classifier.coef_[0]
+
+    if "featureunion" in model.named_steps:
+        union = model.named_steps["featureunion"]
+        word_vectorizer = dict(union.transformer_list)["words"]
+        word_count = len(word_vectorizer.get_feature_names_out())
+        text_numbers = word_vectorizer.transform([review]).toarray()[0]
+        feature_names = word_vectorizer.get_feature_names_out()
+        weights = weights[:word_count]
+    else:
+        word_vectorizer = model.named_steps["tfidfvectorizer"]
+        text_numbers = word_vectorizer.transform([review]).toarray()[0]
+        feature_names = word_vectorizer.get_feature_names_out()
 
     # Pozitif katkı olumlu, negatif katkı olumsuz yönündedir
     contributions = text_numbers * weights
