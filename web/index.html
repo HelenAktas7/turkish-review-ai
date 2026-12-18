@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Turkish Review AI — Yorum Analiz Paneli</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">TR</div>
+        <div>
+          <h1>Turkish Review AI</h1>
+          <p class="subtitle">Duygu, Konu ve Aciliyet Analiz Paneli</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="health-pill" class="health-pill loading" role="status">
+          <span class="dot"></span>
+          <span id="health-text">API kontrol ediliyor...</span>
+        </div>
+        <a href="/docs" target="_blank" rel="noopener" class="btn-ghost">
+          Swagger /docs ↗
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <nav class="tabs" role="tablist" aria-label="Analiz modları">
+      <button class="tab active" data-tab="single" role="tab" aria-selected="true">
+        Tek Yorum Analizi
+      </button>
+      <button class="tab" data-tab="batch" role="tab" aria-selected="false">
+        Toplu Yorum Analizi
+      </button>
+    </nav>
+
+    <!-- TEK YORUM SEKMESİ -->
+    <section id="tab-single" class="tab-panel active">
+      <div class="card input-card">
+        <div class="card-header">
+          <div>
+            <h2>Müşteri Yorumu</h2>
+            <p class="hint">Bir Türkçe ürün yorumu yazın veya hazır örneklerden birini seçin.</p>
+          </div>
+          <span id="char-count" class="char-count">0 / 5000</span>
+        </div>
+
+        <textarea
+          id="review-input"
+          rows="4"
+          maxlength="5000"
+          placeholder="Örn: Kargo 5 gün geç geldi ama ürün kaliteli, satıcı da mesajlara hemen döndü..."
+        ></textarea>
+
+        <div class="samples-row">
+          <span class="samples-label">Hazır örnekler:</span>
+          <button type="button" class="sample-chip" data-sample="Kargo 6 gün geç geldi ve kutusu ezilmişti, paketleme gerçekten özensizdi.">
+            Kargo şikayeti
+          </button>
+          <button type="button" class="sample-chip" data-sample="Bu fiyata gerçekten çok kaliteli, piyasadaki emsallerinden çok daha ucuz ve ekonomik.">
+            Fiyat / değer
+          </button>
+          <button type="button" class="sample-chip" data-sample="Ürün elime hızlıca ulaştı ama birkaç kullanım sonrası cihaz çok ısındı ve ses gelmeye başladı, hemen geri iade sağladılar.">
+            Karma + iade
+          </button>
+          <button type="button" class="sample-chip" data-sample="Ürünü genel olarak beğendim ama şarj adaptörü ısınırken elektrik çarpıyor, çok tehlikeli.">
+            Güvenlik riski
+          </button>
+        </div>
+
+        <div class="actions-row">
+          <span class="shortcut-hint">İpucu: Analiz için <kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+          <div class="actions-buttons">
+            <button type="button" id="clear-btn" class="btn-secondary">Temizle</button>
+            <button type="button" id="analyze-btn" class="btn-primary">
+              <span class="btn-label">Analiz Et</span>
+              <span class="spinner hidden" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+
+        <div id="single-error" class="error-banner hidden" role="alert"></div>
+      </div>
+
+      <div id="single-results" class="results-section hidden">
+        <div class="metrics-grid">
+          <!-- DUYGU KARTI -->
+          <article class="card metric-card">
+            <div class="metric-label">1. Duygu Analizi</div>
+            <div id="res-sentiment-badge" class="status-badge">—</div>
+            <div class="score-block">
+              <div class="score-row">
+                <span>Olumsuzluk puanı</span>
+                <strong id="res-neg-score">0.000</strong>
+              </div>
+              <div class="progress-track threshold-track">
+                <div id="res-neg-bar" class="progress-fill" style="width: 0%"></div>
+                <span class="tick tick-50" title="Karışık eşiği: 0.50"></span>
+                <span class="tick tick-75" title="Olumsuz eşiği: 0.75"></span>
+              </div>
+              <div class="threshold-legend">
+                <span>0.00 Olumlu</span>
+                <span>0.50 Karışık</span>
+                <span>0.75 Olumsuz</span>
+              </div>
+            </div>
+            <div class="keywords-block">
+              <span class="sub-label">Karara en etkili ifadeler</span>
+              <div id="res-keywords" class="keyword-list"></div>
+            </div>
+          </article>
+
+          <!-- KONU KARTI -->
+          <article class="card metric-card">
+            <div class="metric-label">2. Ana Konu</div>
+            <div id="res-topic-title" class="topic-title">—</div>
+            <div class="score-block">
+              <div class="score-row">
+                <span>Model güveni</span>
+                <strong id="res-topic-conf">%0.0</strong>
+              </div>
+              <div class="progress-track">
+                <div id="res-topic-bar" class="progress-fill fill-indigo" style="width: 0%"></div>
+              </div>
+            </div>
+            <div id="res-secondary-box" class="secondary-note hidden"></div>
+          </article>
+
+          <!-- ACİLİYET KARTI -->
+          <article class="card metric-card">
+            <div class="metric-label">3. Aciliyet Durumu</div>
+            <div id="res-urgency-badge" class="status-badge">—</div>
+            <div class="score-block">
+              <div class="score-row">
+                <span>Müdahale olasılığı</span>
+                <strong id="res-urgent-score">%0.0</strong>
+              </div>
+              <div class="progress-track">
+                <div id="res-urgent-bar" class="progress-fill" style="width: 0%"></div>
+              </div>
+              <div class="threshold-legend">
+                <span>%0 Rutin</span>
+                <span>%30 İzleme</span>
+                <span>%50 Müdahale</span>
+              </div>
+            </div>
+            <div id="res-safety-alert" class="safety-alert hidden">
+              Güvenlik riski içeren ifade tespit edildi — öncelikli inceleme önerilir.
+            </div>
+          </article>
+        </div>
+
+        <!-- KONU OLASILIKLARI -->
+        <div class="card">
+          <div class="card-header">
+            <h3>Konu Olasılık Dağılımı</h3>
+            <span class="hint">4 operasyonel kategori</span>
+          </div>
+          <div id="res-topic-bars" class="topic-bars"></div>
+        </div>
+
+        <!-- HAM JSON -->
+        <details class="card json-card">
+          <summary>FastAPI Ham JSON Yanıtını Göster (<code>POST /analyze</code>)</summary>
+          <pre id="res-raw-json"></pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- TOPLU YORUM SEKMESİ -->
+    <section id="tab-batch" class="tab-panel">
+      <div class="card input-card">
+        <div class="card-header">
+          <div>
+            <h2>Toplu Yorum Analizi</h2>
+            <p class="hint">Her satıra bir yorum gelecek şekilde en fazla 50 yorum yapıştırın (<code>POST /analyze/batch</code>).</p>
+          </div>
+          <span id="batch-line-count" class="char-count">0 satır</span>
+        </div>
+
+        <textarea
+          id="batch-input"
+          rows="6"
+          placeholder="1. yorumu buraya yazın...&#10;2. yorumu alt satıra yazın...&#10;3. yorumu alt satıra yazın..."
+        ></textarea>
+
+        <div class="actions-row">
+          <button type="button" id="batch-sample-btn" class="btn-secondary">Örnek Yorumları Doldur</button>
+          <div class="actions-buttons">
+            <button type="button" id="batch-clear-btn" class="btn-secondary">Temizle</button>
+            <button type="button" id="batch-analyze-btn" class="btn-primary">
+              <span class="btn-label">Toplu Analiz Et</span>
+              <span class="spinner hidden" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+
+        <div id="batch-error" class="error-banner hidden" role="alert"></div>
+      </div>
+
+      <div id="batch-results" class="results-section hidden">
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <span class="kpi-label">Toplam Yorum</span>
+            <strong id="kpi-total" class="kpi-value">0</strong>
+          </div>
+          <div class="card kpi-card">
+            <span class="kpi-label">Olumsuz / Karışık</span>
+            <strong id="kpi-neg" class="kpi-value text-rose">0</strong>
+          </div>
+          <div class="card kpi-card">
+            <span class="kpi-label">Müdahale Gerekli</span>
+            <strong id="kpi-urgent" class="kpi-value text-amber">0</strong>
+          </div>
+          <div class="card kpi-card">
+            <span class="kpi-label">En Sık Konu</span>
+            <strong id="kpi-top-topic" class="kpi-value kpi-small">—</strong>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="card-header">
+            <h3>Analiz Sonuçları</h3>
+            <span class="hint">Aciliyet ve duyguya göre hızlı tarama</span>
+          </div>
+          <div class="table-wrap">
+            <table class="results-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Yorum</th>
+                  <th>Duygu</th>
+                  <th>Konu</th>
+                  <th>Aciliyet</th>
+                </tr>
+              </thead>
+              <tbody id="batch-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      Turkish Review AI · FastAPI + Hibrit E5-small &amp; TF-IDF · Yerel ML Servisi
+    </div>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
